@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Joker Car-Soccer</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      background-color: #0d0517;
+      color: #fff;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    .hud {
+      width: 95%;
+      max-width: 800px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #1d0936;
+      border: 2px solid #39ff14;
+      border-radius: 12px;
+      padding: 10px 20px;
+      margin-bottom: 10px;
+      box-shadow: 0 0 15px rgba(57, 255, 20, 0.3);
+    }
+
+    .team {
+      font-size: 1.2rem;
+      font-weight: 900;
+      text-transform: uppercase;
+    }
+
+    .joker-team { color: #39ff14; }
+    .rival-team { color: #ff2a5f; }
+
+    .score-board {
+      font-size: 1.8rem;
+      font-weight: 900;
+      background: #000;
+      padding: 5px 18px;
+      border-radius: 8px;
+      border: 1px solid #9b30ff;
+    }
+
+    canvas {
+      background: radial-gradient(circle, #24113d 0%, #120721 100%);
+      border: 4px solid #39ff14;
+      border-radius: 14px;
+      box-shadow: 0 0 25px rgba(155, 48, 255, 0.5);
+      max-width: 95vw;
+      max-height: 60vh;
+    }
+
+    .controls-info {
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: #c5a8f0;
+      text-align: center;
+    }
+
+    /* Controles táctiles para móvil */
+    .mobile-controls {
+      display: none;
+      width: 95%;
+      max-width: 800px;
+      justify-content: space-between;
+      margin-top: 12px;
+    }
+
+    .d-pad {
+      display: grid;
+      grid-template-columns: repeat(3, 55px);
+      grid-template-rows: repeat(2, 55px);
+      gap: 5px;
+    }
+
+    .btn {
+      background: rgba(155, 48, 255, 0.4);
+      border: 2px solid #39ff14;
+      color: #39ff14;
+      font-size: 1.3rem;
+      font-weight: bold;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+    }
+
+    .btn:active { background: #39ff14; color: #000; }
+    .btn-up { grid-column: 2; grid-row: 1; }
+    .btn-left { grid-column: 1; grid-row: 2; }
+    .btn-down { grid-column: 2; grid-row: 2; }
+    .btn-right { grid-column: 3; grid-row: 2; }
+
+    .btn-turbo {
+      width: 90px;
+      height: 90px;
+      border-radius: 50%;
+      background: rgba(57, 255, 20, 0.25);
+      font-size: 1rem;
+      align-self: center;
+    }
+
+    @media (max-width: 768px) {
+      .mobile-controls { display: flex; }
+      .controls-info { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="hud">
+    <div class="team joker-team">🃏 Joker GT</div>
+    <div class="score-board"><span id="scorePlayer">0</span> - <span id="scoreAI">0</span></div>
+    <div class="team rival-team">Rival 🤖</div>
+  </div>
+
+  <canvas id="gameCanvas" width="800" height="450"></canvas>
+
+  <div class="controls-info">
+    <strong>Controles PC:</strong> Flechas o WASD para conducir | <strong>ESPACIO</strong> para Turbo Caótico ⚡
+  </div>
+
+  <div class="mobile-controls">
+    <div class="d-pad">
+      <button class="btn btn-up" id="btnUp">▲</button>
+      <button class="btn btn-left" id="btnLeft">◀</button>
+      <button class="btn btn-down" id="btnDown">▼</button>
+      <button class="btn btn-right" id="btnRight">▶</button>
+    </div>
+    <button class="btn btn-turbo" id="btnTurbo">TURBO ⚡</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let scorePlayer = 0;
+    let scoreAI = 0;
+    let goalMessage = "";
+    let goalTimer = 0;
+
+    const keys = { ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false, Space: false };
+
+    // Entidades
+    const player = {
+      x: 150, y: 225, radius: 22, angle: 0, speed: 0,
+      maxSpeed: 5, turboSpeed: 9, color: '#9b30ff', trim: '#39ff14', turbo: 100
+    };
+
+    const ai = {
+      x: 650, y: 225, radius: 22, angle: Math.PI, speed: 3.6,
+      color: '#ff2a5f', trim: '#ffffff'
+    };
+
+    const ball = {
+      x: 400, y: 225, radius: 18, vx: 0, vy: 0, friction: 0.985
+    };
+
+    const particles = [];
+
+    // Eventos de teclado
+    window.addEventListener('keydown', e => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.ArrowUp = true;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.ArrowDown = true;
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.ArrowLeft = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.ArrowRight = true;
+      if (e.code === 'Space') keys.Space = true;
+    });
+
+    window.addEventListener('keyup', e => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.ArrowUp = false;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.ArrowDown = false;
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.ArrowLeft = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.ArrowRight = false;
+      if (e.code === 'Space') keys.Space = false;
+    });
+
+    // Eventos táctiles
+    function bindTouch(id, key) {
+      const el = document.getElementById(id);
+      el.addEventListener('touchstart', e => { e.preventDefault(); keys[key] = true; });
+      el.addEventListener('touchend', e => { e.preventDefault(); keys[key] = false; });
+    }
+    bindTouch('btnUp', 'ArrowUp');
+    bindTouch('btnDown', 'ArrowDown');
+    bindTouch('btnLeft', 'ArrowLeft');
+    bindTouch('btnRight', 'ArrowRight');
+    bindTouch('btnTurbo', 'Space');
+
+    function resetPositions() {
+      player.x = 150; player.y = 225; player.angle = 0; player.speed = 0;
+      ai.x = 650; ai.y = 225; ai.angle = Math.PI;
+      ball.x = 400; ball.y = 225; ball.vx = 0; ball.vy = 0;
+    }
+
+    function spawnTurboParticle(x, y) {
+      particles.push({
+        x, y, radius: Math.random() * 6 + 3,
+        alpha: 1, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2
+      });
+    }
+
+    function update() {
+      if (goalTimer > 0) {
+        goalTimer--;
+        if (goalTimer === 0) resetPositions();
+        return;
+      }
+
+      // Movimiento Jugador
+      let currentMax = player.maxSpeed;
+      if (keys.Space && player.turbo > 0) {
+        currentMax = player.turboSpeed;
+        player.turbo = Math.max(0, player.turbo - 1.2);
+        spawnTurboParticle(player.x - Math.cos(player.angle) * 20, player.y - Math.sin(player.angle) * 20);
+      } else {
+        player.turbo = Math.min(100, player.turbo + 0.4);
+      }
+
+      if (keys.ArrowUp) player.speed = Math.min(currentMax, player.speed + 0.3);
+      else if (keys.ArrowDown) player.speed = Math.max(-player.maxSpeed / 1.5, player.speed - 0.3);
+      else player.speed *= 0.94;
+
+      if (Math.abs(player.speed) > 0.2) {
+        const dir = player.speed > 0 ? 1 : -1;
+        if (keys.ArrowLeft) player.angle -= 0.065 * dir;
+        if (keys.ArrowRight) player.angle += 0.065 * dir;
+      }
+
+      player.x += Math.cos(player.angle) * player.speed;
+      player.y += Math.sin(player.angle) * player.speed;
+
+      // Límites Jugador
+      player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, player.x));
+      player.y = Math.max(player.radius, Math.min(canvas.height - player.radius, player.y));
+
+      // IA Rival
+      const targetX = ball.x > 120 ? ball.x + 25 : 650;
+      const targetY = ball.y;
+      const dxAI = targetX - ai.x;
+      const dyAI = targetY - ai.y;
+      ai.angle = Math.atan2(dyAI, dxAI);
+      ai.x += Math.cos(ai.angle) * ai.speed;
+      ai.y += Math.sin(ai.angle) * ai.speed;
+      ai.x = Math.max(ai.radius, Math.min(canvas.width - ai.radius, ai.x));
+      ai.y = Math.max(ai.radius, Math.min(canvas.height - ai.radius, ai.y));
+
+      // Movimiento Balón
+      ball.x += ball.vx;
+      ball.y += ball.vy;
+      ball.vx *= ball.friction;
+      ball.vy *= ball.friction;
+
+      // Rebote paredes superior e inferior
+      if (ball.y - ball.radius < 0) { ball.y = ball.radius; ball.vy *= -0.85; }
+      if (ball.y + ball.radius > canvas.height) { ball.y = canvas.height - ball.radius; ball.vy *= -0.85; }
+
+      // Porterías (de y = 145 a y = 305)
+      const inGoalY = ball.y > 145 && ball.y < 305;
+
+      if (ball.x - ball.radius < 0) {
+        if (inGoalY) {
+          scoreAI++;
+          document.getElementById('scoreAI').innerText = scoreAI;
+          goalMessage = "¡GOL DEL RIVAL!";
+          goalTimer = 90;
+        } else {
+          ball.x = ball.radius;
+          ball.vx *= -0.85;
+        }
+      }
+
+      if (ball.x + ball.radius > canvas.width) {
+        if (inGoalY) {
+          scorePlayer++;
+          document.getElementById('scorePlayer').innerText = scorePlayer;
+          goalMessage = "¡HA HA HA! ¡GOL DEL JOKER!";
+          goalTimer = 90;
+        } else {
+          ball.x = canvas.width - ball.radius;
+          ball.vx *= -0.85;
+        }
+      }
+
+      // Colisiones coche-balón
+      checkCarBallCollision(player, Math.abs(player.speed) * 1.4 + 3);
+      checkCarBallCollision(ai, 6.5);
+
+      // Partículas
+      for (let i = particles.length - 1; i >= 0; i--) {
+        particles[i].x += particles[i].vx;
+        particles[i].y += particles[i].vy;
+        particles[i].alpha -= 0.04;
+        if (particles[i].alpha <= 0) particles.splice(i, 1);
+      }
+    }
+
+    function checkCarBallCollision(car, force) {
+      const dx = ball.x - car.x;
+      const dy = ball.y - car.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < car.radius + ball.radius) {
+        const angle = Math.atan2(dy, dx);
+        const overlap = (car.radius + ball.radius) - dist;
+        ball.x += Math.cos(angle) * overlap;
+        ball.y += Math.sin(angle) * overlap;
+        ball.vx = Math.cos(angle) * force;
+        ball.vy = Math.sin(angle) * force;
+      }
+    }
+
+    function drawField() {
+      // Línea central y círculo
+      ctx.strokeStyle = 'rgba(57, 255, 20, 0.25)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(canvas.width / 2, 0);
+      ctx.lineTo(canvas.width / 2, canvas.height);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(canvas.width / 2, canvas.height / 2, 65, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Marca de agua Joker
+      ctx.fillStyle = 'rgba(57, 255, 20, 0.05)';
+      ctx.font = '900 45px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('HA HA HA', canvas.width / 2, canvas.height / 2 + 15);
+
+      // Porterías
+      ctx.fillStyle = 'rgba(57, 255, 20, 0.35)';
+      ctx.fillRect(0, 145, 10, 160);
+      ctx.fillStyle = 'rgba(255, 42, 95, 0.35)';
+      ctx.fillRect(canvas.width - 10, 145, 10, 160);
+    }
+
+    function drawCar(car, isJoker) {
+      ctx.save();
+      ctx.translate(car.x, car.y);
+      ctx.rotate(car.angle);
+
+      // Cuerpo del coche
+      ctx.fillStyle = car.color;
+      ctx.beginPath();
+      ctx.roundRect(-24, -15, 48, 30, 8);
+      ctx.fill();
+
+      // Detalles neón / techo
+      ctx.fillStyle = car.trim;
+      ctx.fillRect(-10, -10, 22, 20);
+
+      // Faros delanteros
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(20, -11, 4, 6);
+      ctx.fillRect(20, 5, 4, 6);
+
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawField();
+
+      // Partículas de humo verde
+      particles.forEach(p => {
+        ctx.fillStyle = `rgba(57, 255, 20, ${p.alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      drawCar(player, true);
+      drawCar(ai, false);
+
+      // Balón
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#39ff14';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Barra de Turbo arriba a la izquierda
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(20, 15, 120, 12);
+      ctx.fillStyle = '#39ff14';
+      ctx.fillRect(20, 15, (player.turbo / 100) * 120, 12);
+
+      // Mensaje de Gol
+      if (goalTimer > 0) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(0, 175, canvas.width, 90);
+        ctx.fillStyle = '#39ff14';
+        ctx.font = '900 36px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(goalMessage, canvas.width / 2, 232);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
